@@ -1,0 +1,71 @@
+﻿version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:14-alpine
+    container_name: salobox-postgres
+    environment:
+      POSTGRES_DB: salobox
+      POSTGRES_USER: salobox
+      POSTGRES_PASSWORD: 4142
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./backend/src/database/schema.sql:/docker-entrypoint-initdb.d/schema.sql
+    networks:
+      - salobox-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U salobox"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Redis Cache
+  redis:
+    image: redis:7-alpine
+    container_name: salobox-redis
+    ports:
+      - "6379:6379"
+    networks:
+      - salobox-network
+
+  # Backend API
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: salobox-backend
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      DATABASE_URL: postgresql://salobox:4142@postgres:5432/salobox
+      REDIS_URL: redis://redis:6379
+      JWT_SECRET: salobox_super_secret_jwt_key_change_in_production_12345
+      TMDB_API_KEY: dc44175d4900511b150eb6a78b5d22ae
+      GEMINI_API_KEY: AIzaSyBp56eQhjIxBKRJP3DBpkPW4NyVeYBZRow
+      AI_PROVIDER: gemini
+    ports:
+      - "3000:3000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - salobox-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "require('http').get('http://localhost:3000/health', (r) => {process.exit(r.statusCode === 200 ? 0 : 1)})"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 40s
+
+volumes:
+  postgres_data:
+
+networks:
+  salobox-network:
+    driver: bridge
